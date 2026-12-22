@@ -33,7 +33,7 @@ def import_csv(path: Path, directory: Path) -> int:
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream, strict=True)
         names = reader.fieldnames or [] # CSV의 열 이름. 필요한 열이 있는지 확인용. 
-        if not set(COLUMNS[:4]).issubset(names) or len(set(names)) != len(names): # COLIMNS[:4] = 필수열 date, type, category, amount임. issubset(names)는 이 열들이 모두 있는가를 확인. 열 이름이 중복되도 오류를 냄. 
+        if not set(COLUMNS[:4]).issubset(names) or len(set(names)) != len(names): # COLUMNS[:4] = 필수열 date, type, category, amount임. issubset(names)는 이 열들이 모두 있는가를 확인. 열 이름이 중복되도 오류를 냄. 
             raise ValueError("CSV 헤더에 date,type,category,amount가 필요하며 열 이름은 고유해야 합니다.")
         service = BudgetService(directory) #거래 등록을 맡길 BudgetService
         try:

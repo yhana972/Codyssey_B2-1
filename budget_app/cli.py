@@ -272,5 +272,5 @@ def main() -> int:
     if args.command == "search":
         return run_search(args)
     if args.command == "list":
-        return run_list(args.data_dir, args.limit) #islice(...,limit)으로 필요한 건수만 거냄. 제너레이터라 10건이 차면 뒤에 거래는 읽지 않음. 
+        return run_list(args.data_dir, args.limit) #islice(...,limit)으로 필요한 건수만 꺼냄. 제너레이터라 10건이 차면 뒤에 거래는 읽지 않음. 
     return run_add(args.data_dir) # input()으로 하나씩 물어봄. 등록되지 않은 카테고리를 쓰면 choose_category가 등록, 수정, 취소 중 고르게 함. 

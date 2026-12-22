@@ -41,7 +41,7 @@ class MonthlySummary:
     expense: int    #총지출
     top_categories: list[tuple[str, int]]   #지출이 큰 카테고리 순위 
 
-    # 월 정산 결과(총수입, 총지출, 지출 순위)를 담는 클래스. 잔액은 저장하지 않고 읽을 때마자 수입 - 지출 로 계산함. 
+    # 월 정산 결과(총수입, 총지출, 지출 순위)를 담는 클래스. 잔액은 저장하지 않고 읽을 때마다 수입 - 지출 로 계산함. 
     @property
     def balance(self) -> int:
         return self.income - self.expense
@@ -103,7 +103,7 @@ class CategoryStore:
         """
         없는 이름이면 오류를 냄. 있으면 리스트에서 뺀 뒤 임시 파일에 다쓰고 원본과 바꿈. _write_transaction과 같은 방식. 
         카테고리를 쓰는 거래가 있는지 확인하지 않음. 그 확인은 카테고리와 거래를 둘 다 아는 BudgetService의 remove_category가 해줌. 
-        카테고리 파일만 책임짐. 사용중인 카테고리는 지울수 없음. 
+        카테고리 파일만 책임짐. 사용중인 카테고리는 지울 수 없다는 규칙은 BudgetService가 확인함. 
         """
         names = self.names()
         if name not in names:
@@ -181,7 +181,7 @@ class BudgetService:
         """
         if category not in self.categories.names():
             raise ValueError("등록된 카테고리를 선택하세요.")
-        # uuid4() 겹칠 가능성 없는 무작위 ID를 만들어줌. 
+        # uuid4() 겹칠 가능성이 거의 없는 무작위 ID를 만들어줌. 
         tx = Transaction(id=str(uuid4()), date=day, type=kind, category=category,
                          amount=amount, created_at=datetime.now(), memo=memo, tags=tags)
         self.transactions.add(tx)

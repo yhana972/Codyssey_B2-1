@@ -73,10 +73,10 @@ class TransactionRepository:
                         raise ValueError(f"이미 존재하는 거래 ID입니다: {current.id}") #추가면 이미 같은 id가 있어서 오류를 냄. 
                     # 처음으로 더 오래된 거래를 만나면 그 바로 앞에 새 거래를 쓴다.
                     if operation != "delete" and not inserted and new_key > (current.date, current.created_at):
-                        #읽은 거래 옮겨적음. : 나머지 거래 그대로 옮김. 
+                        # 새 거래(추가하거나 수정한 거래)를 적음.
                         writer.writerow(new_row)
                         inserted = True
-                    writer.writerow(_csv_row(current))
+                    writer.writerow(_csv_row(current)) # 읽은 거래를 그대로 옮겨 적음.
                 if operation != "add" and not found: # 고치거나 지울 거래가 없었으면 오류. 그냥 지나가면 삭제라고 오해할 수 있어서 오류 한번 보여주기. 
                     raise ValueError(f"없는 거래 ID입니다: {transaction.id}")
                 if operation != "delete" and not inserted:
