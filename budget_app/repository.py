@@ -58,24 +58,26 @@ class TransactionRepository:
         temp = NamedTemporaryFile(mode="w", encoding="utf-8-sig", newline="",
                                   dir=self.directory, delete=False)
         temp_path = Path(temp.name)
+        # 원본의 거래를 하나씩 읽어 임시 파일에 옮겨 적으면서 추가,수정,삭제할 거래 하나만 다르게 처리하고 다 적으면 원본과 바꿈. 
         try:
             with temp:
                 writer = csv.DictWriter(temp, fieldnames=list(new_row))
                 writer.writeheader()
-                inserted = False
-                found = False
-                for current in self.iter_transactions(year):
-                    if current.id == transaction.id:
-                        if operation in ("update", "delete") and not found:
+                inserted = False    # 새 내용을 이미 적었는가?
+                found = False       # 고치거나 지울 거래를 찾았는가?
+                for current in self.iter_transactions(year): #하나씩 읽음 옮겨 적기 
+                    if current.id == transaction.id: # 같은 id가 있을때 
+                        if operation in ("update", "delete") and not found: #수정, 삭제 시 찾던 거래 
                             found = True
-                            continue
-                        raise ValueError(f"이미 존재하는 거래 ID입니다: {current.id}")
+                            continue # 다음 거래로 넘어감. 적지 않으면 지우는 것. 
+                        raise ValueError(f"이미 존재하는 거래 ID입니다: {current.id}") #추가면 이미 같은 id가 있어서 오류를 냄. 
                     # 처음으로 더 오래된 거래를 만나면 그 바로 앞에 새 거래를 쓴다.
                     if operation != "delete" and not inserted and new_key > (current.date, current.created_at):
+                        #읽은 거래 옮겨적음. : 나머지 거래 그대로 옮김. 
                         writer.writerow(new_row)
                         inserted = True
                     writer.writerow(_csv_row(current))
-                if operation != "add" and not found:
+                if operation != "add" and not found: # 고치거나 지울 거래가 없었으면 오류. 그냥 지나가면 삭제라고 오해할 수 있어서 오류 한번 보여주기. 
                     raise ValueError(f"없는 거래 ID입니다: {transaction.id}")
                 if operation != "delete" and not inserted:
                     writer.writerow(new_row)

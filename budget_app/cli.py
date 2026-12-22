@@ -1,4 +1,13 @@
-"""터미널에서 거래를 등록하고 조회한다."""
+"""
+무엇 : 사용자가 친 명령을 읽고 알맞은 함수를 불러서 결과를 화면에 보여줌.
+왜 따로? : 입출력만 맡기려고. 
+명령 하나가 실행되는 흐름
+1. __main__.py가 main()부름
+2. main이 args.command와 args.limit을 만듬. 
+3. 명령 실행 함수 부름.
+4. 실행하고 0을 돌려줌.
+5. 0이 프로그램의 종료 코드가 됨. 
+"""
 
 import argparse
 import csv
@@ -187,6 +196,11 @@ def run_transfer(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
+    """
+    argparse : 터미널에 친 글자를 해석해주는 파이썬 기본 도구. --help 화면도 자동으로 만들어줌. 
+    add_parser("") : 명령 등록
+    add_argument("",...) : 그 명령의 옵션 등록 
+    """
     parser = argparse.ArgumentParser(description="용돈 기입장")
     commands = parser.add_subparsers(dest="command", required=True)
     add = commands.add_parser("add", help="거래를 입력하고 저장합니다.")
@@ -241,6 +255,8 @@ def main() -> int:
     for command in (importing, exporting):
         command.add_argument("--data-dir", type=Path, default=Path("data"), help="저장 폴더 (기본: data)")
     args = parser.parse_args()
+
+    #run_... : 같은 모양. 일 맡기고 출력하고 0을 돌려줌. 
     if args.command in ("import", "export"):
         return run_transfer(args)
     if args.command == "category":
@@ -248,7 +264,7 @@ def main() -> int:
     if args.command == "budget":
         return run_budget_set(args)
     if args.command == "summary":
-        return run_summary(args)
+        return run_summary(args) #예산이 있으면 사용률을 보여주고 지출이 예산보다 크면 경고함. 
     if args.command == "delete":
         return run_delete(args)
     if args.command == "update":
@@ -256,5 +272,5 @@ def main() -> int:
     if args.command == "search":
         return run_search(args)
     if args.command == "list":
-        return run_list(args.data_dir, args.limit)
-    return run_add(args.data_dir)
+        return run_list(args.data_dir, args.limit) #islice(...,limit)으로 필요한 건수만 거냄. 제너레이터라 10건이 차면 뒤에 거래는 읽지 않음. 
+    return run_add(args.data_dir) # input()으로 하나씩 물어봄. 등록되지 않은 카테고리를 쓰면 choose_category가 등록, 수정, 취소 중 고르게 함. 

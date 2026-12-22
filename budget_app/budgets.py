@@ -1,4 +1,7 @@
-"""월별 예산을 budgets.csv의 month,amount 두 열에 저장한다."""
+"""
+월별 예산을 budgets.csv의 month,amount 두 열에 저장한다.
+월별 예산을 파일에 저장하고 읽는다. 
+"""
 
 import csv
 from datetime import date
