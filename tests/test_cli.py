@@ -94,3 +94,46 @@ class MissionCLI(unittest.TestCase):
         self.cli("budget", "set", "--month", "2026-01", "--amount", -1, ok=False)
         self.cli("summary", "--month", "2026-13", ok=False)
         self.cli("search", "--from", "2026-02-01", "--to", "2026-01-01", ok=False)
+
+    def test_error_hints(self):
+        """모든 오류에 원인과, 그 상황에 맞는 해결 힌트가 나온다."""
+        bad = self.root / "bad.csv"
+        bad.write_text("date,type,category,amount\n2026-01-01,expense,식비,100\n"
+                       "2026-01-02,expense,식비,만원\n", encoding="utf8")
+        cp949 = self.root / "cp949.csv"
+        cp949.write_bytes("date,type,category,amount\n2026-01-01,expense,식비,1\n".encode("cp949"))
+        cases = [
+            (("delete", "--id", "nope"), "없는 거래 ID", "list"),
+            (("category", "remove", "--name", "없음"), "등록되지 않은", "category list"),
+            (("summary", "--month", "2026-13"), "YYYY-MM", "2026-12"),
+            (("import", "--from", self.root / "none.csv"), "찾을 수 없습니다", "경로"),
+            (("import", "--from", cp949), "UTF-8", "CSV UTF-8"),
+            (("import", "--from", bad), "만원", "이미 등록된 1건"),
+            (("export", "--month", "2026-01", "--out", self.root / "no" / "x.csv"), "폴더", "만들"),
+            (("list", "--limit", "abc"), "정수", "list --help"),
+            (("search", "--type", "foo"), "foo", "search --help"),
+            (("delete",), "--id", "delete --help"),
+        ]
+        for args, reason, solution in cases:
+            with self.subTest(args=args):
+                err = self.cli(*args, ok=False)
+                self.assertIn("[오류]", err)
+                self.assertIn("[힌트]", err)
+                cause, hint = err.split("[힌트]")
+                self.assertIn(reason, cause)
+                self.assertIn(solution, hint)
+                self.assertNotIn("invalid", cause)
+
+    def test_broken_internal_file(self):
+        self.add("2026-01-01", "expense", "식비", 100)
+        path = self.db / "transactions" / "2026.csv"
+        path.write_text(path.read_text(encoding="utf-8-sig").replace(",100,", ",백원,"),
+                        encoding="utf8")
+        err = self.cli("list", ok=False)
+        self.assertIn("2026.csv: 2행", err)
+        self.assertIn("직접 고쳤다면", err.split("[힌트]")[1])
+
+    def test_interrupted_input(self):
+        err = self.cli("add", data="", ok=False)
+        self.assertIn("[오류]", err)
+        self.assertIn("[힌트]", err)

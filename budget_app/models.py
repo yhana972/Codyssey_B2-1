@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Literal
 
+from .errors import UserError
+
 
 @dataclass
 class Transaction:
@@ -32,23 +34,28 @@ class Transaction:
         """dataclass가 필드를 채운 직후 자동으로 호출해 값을 검사하고 태그를 정리한다."""
         # 타입 힌트만으로는 실행 중 값이 검증되지 않는다. 금액은 원 단위 양의 정수다.
         if type(self.amount) is not int or self.amount <= 0:
-            raise ValueError("금액은 0보다 큰 정수여야 합니다.")
+            raise UserError("금액은 0보다 큰 정수여야 합니다.",
+                            "쉼표와 단위 없이 1 이상의 숫자를 입력하세요. 예: 8000")
 
         if self.type not in ("income", "expense"):
-            raise ValueError("거래 타입은 income 또는 expense여야 합니다.")
+            raise UserError("거래 타입은 income 또는 expense여야 합니다.",
+                            "수입은 income, 지출은 expense로 입력하세요.")
 
         if not self.id.strip():
-            raise ValueError("거래 ID가 필요합니다.")
+            raise UserError("거래 ID가 필요합니다.",
+                            "list 또는 search로 거래 ID를 확인한 뒤 전체를 복사해 입력하세요.")
 
         if not self.category.strip():
-            raise ValueError("카테고리가 필요합니다.")
+            raise UserError("카테고리가 필요합니다.",
+                            "category list로 등록된 이름을 확인하거나 category add로 먼저 등록하세요.")
 
         # 입력 순서를 유지하면서 공백·중복을 정리한다. 쉼표는 CSV의 태그 구분자로 쓴다.
         normalized_tags = []
         for tag in self.tags:
             cleaned = tag.strip()
             if "," in cleaned:
-                raise ValueError("태그 이름에는 쉼표를 사용할 수 없습니다.")
+                raise UserError("태그 이름에는 쉼표를 사용할 수 없습니다.",
+                                "쉼표를 빼고 태그를 나누어 입력하세요.")
             if cleaned and cleaned not in normalized_tags:
                 normalized_tags.append(cleaned)
         self.tags = normalized_tags

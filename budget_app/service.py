@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from uuid import uuid4
 
+from .errors import UserError
 from .models import Transaction
 from .repository import TransactionRepository
 
@@ -18,7 +19,8 @@ def search_transactions(repo: TransactionRepository, *, start: date | None = Non
                         tag: str | None = None) -> Iterator[Transaction]:
     """기간 양 끝을 포함하고, 입력한 조건을 모두 만족하는 거래만 전달한다."""
     if start and end and start > end: # 시작일이 종료일보다 늦으면 결과가 나올 수 없으니, "결과 없음" 대신 잘못된 입력이라고 알려둠. 
-        raise ValueError("--from 날짜는 --to 날짜와 같거나 이전이어야 합니다.")
+        raise UserError("--from 날짜는 --to 날짜와 같거나 이전이어야 합니다.",
+                        "--from과 --to의 날짜 순서를 바꿔 보세요.")
     for tx in repo.iter_latest(start.year if start else 1, end.year if end else 9999): # 시작일이 있으면 그 연도부터, 없으면 1년부터. 종료일이 있으면 그 연도 까지, 없으면 9999년까지. 
         if start and tx.date < start:
             break  # 파일이 최신순이므로 시작일 이전 거래는 찾는 기간에 맞지 않으면 종료.   ex) 시작일이 12/25 tx는 12/20
@@ -54,7 +56,8 @@ def summarize_month(repo: TransactionRepository, month: date, top: int) -> Month
     없으면 어떻게 되나 : summary 명령이 월 합계와 순위를 보여 줄 수 없고, 예산 사용률도 구할 수 없음. 사용률 계산에 총지출이 필요함. 
     """
     if top < 1: # 순위는 1 이상의 정수여야함. 
-        raise ValueError("--top에는 1 이상의 정수를 입력하세요.")
+        raise UserError("--top에는 1 이상의 정수를 입력하세요.",
+                        "--top 3처럼 입력하세요.")
     income = expense = 0 # 0으로 초기화 
     by_category: dict[str, int] = {}
     for tx in repo.iter_transactions(month.year):
@@ -88,14 +91,17 @@ class CategoryStore:
         with self.path.open(encoding="utf-8-sig", newline="") as stream:
             reader = csv.DictReader(stream, strict=True)
             if reader.fieldnames != ["name"]:
-                raise ValueError("categories.csv의 첫 줄은 name이어야 합니다.")
+                raise UserError("categories.csv의 첫 줄은 name이어야 합니다.",
+                                "categories.csv를 열어 첫 줄을 name으로 고치세요.")
             return [row["name"] for row in reader]
 
     def add(self, name: str) -> None: #추가 
         if not name.strip():
-            raise ValueError("카테고리 이름을 입력하세요.")
+            raise UserError("카테고리 이름을 입력하세요.",
+                            "--name 도서처럼 빈칸이 아닌 이름을 입력하세요.")
         if name in self.names():
-            raise ValueError(f"이미 등록된 카테고리입니다: {name}")
+            raise UserError(f"이미 등록된 카테고리입니다: {name}",
+                            "그대로 사용하거나 다른 이름을 입력하세요.")
         with self.path.open("a", encoding="utf-8", newline="") as stream:
             csv.writer(stream).writerow([name])
 
@@ -107,7 +113,8 @@ class CategoryStore:
         """
         names = self.names()
         if name not in names:
-            raise ValueError(f"등록되지 않은 카테고리입니다: {name}")
+            raise UserError(f"등록되지 않은 카테고리입니다: {name}",
+                            "category list로 등록된 이름을 확인하세요.")
         names.remove(name)
         temp = NamedTemporaryFile(mode="w", dir=self.path.parent, delete=False,
                                   encoding="utf-8-sig", newline="")
@@ -137,7 +144,8 @@ class BudgetService:
         """
         # 연도 제한 없이 검사하고, 이 카테고리를 쓰는 첫 거래에서 멈춘다.
         if any(tx.category == name for tx in self.transactions.iter_latest()):
-            raise ValueError(f"거래에서 사용 중인 카테고리는 삭제할 수 없습니다: {name}")
+            raise UserError(f"거래에서 사용 중인 카테고리는 삭제할 수 없습니다: {name}",
+                            "search --category로 거래를 찾아 다른 카테고리로 수정한 뒤 삭제하세요.")
         self.categories.remove(name)
 
     def update(self, transaction_id: str, *, amount: int | None, memo: str | None,
@@ -149,13 +157,16 @@ class BudgetService:
         3. 저장 
         """
         if all(value is None for value in (amount, memo, tags, day, kind, category)):
-            raise ValueError("수정할 필드를 한 개 이상 지정하세요.")
+            raise UserError("수정할 필드를 한 개 이상 지정하세요.",
+                            "--amount 8500처럼 바꿀 항목을 함께 입력하세요.")
         if category is not None and category not in self.categories.names():
-            raise ValueError("등록된 카테고리를 선택하세요.")
+            raise UserError(f"등록되지 않은 카테고리입니다: {category}",
+                            "category list로 등록된 이름을 확인하거나 category add로 먼저 등록하세요.")
         existing = next((tx for tx in self.transactions.iter_latest()
                          if tx.id == transaction_id), None)
         if existing is None:
-            raise ValueError(f"없는 거래 ID입니다: {transaction_id}")
+            raise UserError(f"없는 거래 ID입니다: {transaction_id}",
+                            "list 또는 search로 거래 ID를 확인한 뒤 전체를 복사해 입력하세요.")
         # replace는 기존 ID와 등록 시각을 유지하고 모델 검증을 다시 실행한다.
         revised = replace(existing, date=day or existing.date, type=kind or existing.type,
                           category=category if category is not None else existing.category,
@@ -180,7 +191,8 @@ class BudgetService:
         3. 저장을 맡기고 화면에 보여줄 ID를 돌려줌. 
         """
         if category not in self.categories.names():
-            raise ValueError("등록된 카테고리를 선택하세요.")
+            raise UserError(f"등록되지 않은 카테고리입니다: {category}",
+                            "category list로 등록된 이름을 확인하거나 category add로 먼저 등록하세요.")
         # uuid4() 겹칠 가능성이 거의 없는 무작위 ID를 만들어줌. 
         tx = Transaction(id=str(uuid4()), date=day, type=kind, category=category,
                          amount=amount, created_at=datetime.now(), memo=memo, tags=tags)

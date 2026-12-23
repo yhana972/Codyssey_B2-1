@@ -6,6 +6,7 @@ from datetime import date, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from .errors import UserError, explain_error
 from .models import Transaction
 
 
@@ -43,7 +44,8 @@ class TransactionRepository:
         """연도별 파일에서 ID를 찾아 해당 연도의 CSV만 다시 쓴다."""
         target = next((tx for tx in self.iter_latest() if tx.id == transaction_id), None)
         if target is None:
-            raise ValueError(f"없는 거래 ID입니다: {transaction_id}")
+            raise UserError(f"없는 거래 ID입니다: {transaction_id}",
+                            "list 또는 search로 거래 ID를 확인한 뒤 전체를 복사해 입력하세요.")
         self.remove_from_year(target)
 
     def remove_from_year(self, target: Transaction) -> None:
@@ -70,7 +72,7 @@ class TransactionRepository:
                         if operation in ("update", "delete") and not found: #수정, 삭제 시 찾던 거래 
                             found = True
                             continue # 다음 거래로 넘어감. 적지 않으면 지우는 것. 
-                        raise ValueError(f"이미 존재하는 거래 ID입니다: {current.id}") #추가면 이미 같은 id가 있어서 오류를 냄. 
+                        raise UserError(f"이미 존재하는 거래 ID입니다: {current.id}") #추가면 이미 같은 id가 있어서 오류를 냄. 
                     # 처음으로 더 오래된 거래를 만나면 그 바로 앞에 새 거래를 쓴다.
                     if operation != "delete" and not inserted and new_key > (current.date, current.created_at):
                         # 새 거래(추가하거나 수정한 거래)를 적음.
@@ -78,7 +80,8 @@ class TransactionRepository:
                         inserted = True
                     writer.writerow(_csv_row(current)) # 읽은 거래를 그대로 옮겨 적음.
                 if operation != "add" and not found: # 고치거나 지울 거래가 없었으면 오류. 그냥 지나가면 삭제라고 오해할 수 있어서 오류 한번 보여주기. 
-                    raise ValueError(f"없는 거래 ID입니다: {transaction.id}")
+                    raise UserError(f"없는 거래 ID입니다: {transaction.id}",
+                                    "list 또는 search로 거래 ID를 확인한 뒤 전체를 복사해 입력하세요.")
                 if operation != "delete" and not inserted:
                     writer.writerow(new_row)
             temp_path.replace(target)
@@ -115,12 +118,12 @@ class TransactionRepository:
                 required = {"id", "date", "type", "amount", "category", "created_at"}
                 missing = required.difference(reader.fieldnames or [])
                 if missing:
-                    raise ValueError("필수 열 누락: " + ", ".join(sorted(missing)))
+                    raise UserError("필수 열 누락: " + ", ".join(sorted(missing)))
 
                 for row in reader:
                     # DictReader는 헤더보다 많은 칸이 있으면 남은 값을 None 키에 담는다.
                     if None in row:
-                        raise ValueError("열 개수가 헤더보다 많습니다.")
+                        raise UserError("열 개수가 헤더보다 많습니다.")
                     # CSV 문자열을 날짜·정수·태그 목록으로 변환한다. 객체 생성 시
                     # 모델 검증을 거치고, yield에서 다음 거래 요청까지 멈춘다.
                     yield Transaction(
@@ -137,4 +140,6 @@ class TransactionRepository:
             except (ValueError, csv.Error) as error:
                 # 메모에 줄바꿈이 있으면 한 거래가 여러 줄에 걸친다. line_num은
                 # 읽은 줄 수이므로, 변환 오류라면 해당 거래의 마지막 줄을 가리킨다.
-                raise ValueError(f"{path}: {reader.line_num}행 - {error}") from error
+                reason, _ = explain_error(error)
+                raise UserError(f"{path}: {reader.line_num}행 - {reason}",
+                                "파일을 직접 고쳤다면 이 행의 값과 열 개수를 확인하고 UTF-8로 저장하세요.") from error

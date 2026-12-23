@@ -20,7 +20,29 @@ from pathlib import Path
 from .service import BudgetService, CategoryStore, search_transactions, summarize_month
 from .repository import TransactionRepository
 from .budgets import BudgetStore, parse_month
+from .errors import UserError, explain_error
 from .transfer import export_csv, import_csv
+
+
+def print_error(reason: str, hint: str) -> None:
+    print(f"[오류] {reason}\n[힌트] {hint}", file=sys.stderr)
+
+
+class KoreanParser(argparse.ArgumentParser):
+    """옵션을 잘못 썼을 때도 같은 [오류]/[힌트] 형식으로 안내하고 종료 코드 2로 끝낸다."""
+
+    def error(self, message: str) -> None:
+        for english, korean in (
+            ("the following arguments are required", "필요한 값이 빠졌습니다"),
+            ("unrecognized arguments", "알 수 없는 옵션입니다"),
+            ("expected one argument", "옵션 뒤에 값이 필요합니다"),
+            ("invalid choice", "사용할 수 없는 값입니다"),
+            ("choose from", "선택 가능:"),
+            ("argument ", ""),
+        ):
+            message = message.replace(english, korean)
+        print_error(message, f"{self.prog} --help로 사용법을 확인하세요.")
+        raise SystemExit(2)
 
 
 def handle_errors(command):
@@ -29,9 +51,10 @@ def handle_errors(command):
         try:
             return command(*args, **kwargs)
         except (EOFError, KeyboardInterrupt):
-            print("\n입력이 중단되었습니다.", file=sys.stderr)
+            print(file=sys.stderr)  # 입력을 기다리던 줄에 이어 붙지 않게 줄을 바꿈.
+            print_error("입력이 중단되었습니다.", "list로 저장된 거래를 확인한 뒤 명령을 다시 실행하세요.")
         except (ValueError, OSError, csv.Error) as error:
-            print(f"[오류] {error}\n[힌트] 입력값과 데이터 폴더를 확인하세요.", file=sys.stderr)
+            print_error(*explain_error(error))
         return 1
     return wrapper
 
@@ -63,10 +86,12 @@ def run_add(directory: Path) -> int:
         if day.isoformat() != raw_date:
             raise ValueError
     except ValueError:
-        raise ValueError("거래 날짜를 YYYY-MM-DD 형식으로 입력하세요. 예: 2026-12-14") from None
+        raise UserError("거래 날짜를 YYYY-MM-DD 형식으로 입력하세요. 예: 2026-12-14",
+                        "2026-12-14처럼 연-월-일 순서로, 달력에 있는 날짜를 입력하세요.") from None
     kind = input("거래 유형 (income/expense): ").strip()
     if kind not in ("income", "expense"):
-        raise ValueError("거래 유형은 income 또는 expense여야 합니다.")
+        raise UserError("거래 유형은 income 또는 expense여야 합니다.",
+                        "수입은 income, 지출은 expense로 입력하세요.")
     category = choose_category(service.categories)
     if category is None:
         print("거래 입력을 취소했습니다.")
@@ -74,7 +99,8 @@ def run_add(directory: Path) -> int:
     try:
         amount = int(input("금액 (원): "))
     except ValueError:
-        raise ValueError("금액은 원 단위 정수로 입력하세요. 예: 8000") from None
+        raise UserError("금액은 원 단위 정수로 입력하세요. 예: 8000",
+                        "쉼표와 단위 없이 숫자만 입력하세요.") from None
     memo = input("메모 (생략 가능): ").strip()
     tags = input("태그 (쉼표 구분, 생략 가능): ").split(",")
     # 파일 쓰기가 끝난 뒤 서비스가 반환한 ID를 보여 준다.
@@ -86,7 +112,8 @@ def run_add(directory: Path) -> int:
 @handle_errors
 def run_list(directory: Path, limit: int) -> int:
     if limit < 1:
-        raise ValueError("--limit에는 1 이상의 정수를 입력하세요.")
+        raise UserError("--limit에는 1 이상의 정수를 입력하세요.",
+                        "--limit 10처럼 입력하세요.")
     repo = TransactionRepository(directory)
     # islice는 지정한 건수에 도달하면 다음 거래를 요청하지 않는다.
     return print_transactions(islice(repo.iter_latest(), limit), "저장된 거래가 없습니다.")
@@ -102,6 +129,13 @@ def print_transactions(transactions, empty_message: str) -> int:
     return 0
 
 
+def int_argument(value: str) -> int:
+    try:
+        return int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"쉼표와 단위 없이 정수로 입력하세요: {value}") from None
+
+
 def date_argument(value: str) -> date:
     try:
         day = date.fromisoformat(value)
@@ -109,7 +143,7 @@ def date_argument(value: str) -> date:
             return day
     except ValueError:
         pass
-    raise argparse.ArgumentTypeError("날짜는 YYYY-MM-DD 형식으로 입력하세요.")
+    raise argparse.ArgumentTypeError(f"날짜는 YYYY-MM-DD 형식으로 입력하세요: {value}")
 
 
 @handle_errors
@@ -174,7 +208,8 @@ def run_category(args: argparse.Namespace) -> int:
         return 0
     name = (input("카테고리 이름: ") if args.name is None else args.name).strip()
     if not name:
-        raise ValueError("카테고리 이름을 입력하세요.")
+        raise UserError("카테고리 이름을 입력하세요.",
+                        "--name 도서처럼 빈칸이 아닌 이름을 입력하세요.")
     if args.category_command == "add":
         service.categories.add(name)
         print(f"[등록 완료] {name}")
@@ -201,12 +236,12 @@ def main() -> int:
     add_parser("") : 명령 등록
     add_argument("",...) : 그 명령의 옵션 등록 
     """
-    parser = argparse.ArgumentParser(description="용돈 기입장")
+    parser = KoreanParser(prog="python -m budget_app", description="용돈 기입장")
     commands = parser.add_subparsers(dest="command", required=True)
     add = commands.add_parser("add", help="거래를 입력하고 저장합니다.")
     add.add_argument("--data-dir", type=Path, default=Path("data"), help="저장 폴더 (기본: data)")
     listing = commands.add_parser("list", help="거래를 최신순으로 조회합니다.")
-    listing.add_argument("--limit", type=int, default=10, help="최대 출력 건수 (기본: 10)")
+    listing.add_argument("--limit", type=int_argument, default=10, help="최대 출력 건수 (기본: 10)")
     listing.add_argument("--data-dir", type=Path, default=Path("data"), help="저장 폴더 (기본: data)")
     search = commands.add_parser("search", help="조건에 맞는 거래를 최신순으로 검색합니다.")
     search.add_argument("--from", dest="start", type=date_argument, help="시작일 (포함)")
@@ -221,7 +256,7 @@ def main() -> int:
     update.add_argument("--type", choices=("income", "expense"), help="새 거래 유형")
     update.add_argument("--category", help="등록된 카테고리 이름")
     update.add_argument("--id", required=True, help="list 또는 search에 표시된 거래 ID")
-    update.add_argument("--amount", type=int, help="새 금액 (원)")
+    update.add_argument("--amount", type=int_argument, help="새 금액 (원)")
     update.add_argument("--memo", help="새 메모")
     update.add_argument("--tags", help="새 태그 목록 (쉼표 구분)")
     update.add_argument("--data-dir", type=Path, default=Path("data"), help="저장 폴더 (기본: data)")
@@ -230,13 +265,13 @@ def main() -> int:
     delete.add_argument("--data-dir", type=Path, default=Path("data"), help="저장 폴더 (기본: data)")
     summary = commands.add_parser("summary", help="월별 합계와 카테고리별 지출 순위를 봅니다.")
     summary.add_argument("--month", required=True, help="정산할 월 (YYYY-MM)")
-    summary.add_argument("--top", type=int, default=3, help="표시할 지출 카테고리 수 (기본: 3)")
+    summary.add_argument("--top", type=int_argument, default=3, help="표시할 지출 카테고리 수 (기본: 3)")
     summary.add_argument("--data-dir", type=Path, default=Path("data"), help="저장 폴더 (기본: data)")
     budget = commands.add_parser("budget", help="월별 예산을 관리합니다.")
     budget_commands = budget.add_subparsers(dest="budget_command", required=True)
     setting = budget_commands.add_parser("set", help="월 예산을 설정하거나 변경합니다.")
     setting.add_argument("--month", required=True, help="예산을 적용할 월 (YYYY-MM)")
-    setting.add_argument("--amount", required=True, type=int, help="월 예산 (양의 정수, 원)")
+    setting.add_argument("--amount", required=True, type=int_argument, help="월 예산 (양의 정수, 원)")
     setting.add_argument("--data-dir", type=Path, default=Path("data"), help="저장 폴더 (기본: data)")
     category = commands.add_parser("category", help="카테고리를 관리합니다.")
     actions = category.add_subparsers(dest="category_command", required=True)
